@@ -1,0 +1,919 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Echte Shuffle voor Spotify</title>
+<style>
+  :root{--bg:#121212;--card:#1e1e1e;--fg:#f1f1f1;--mut:#a0a0a0;--green:#1db954;--red:#e5484d;--line:#2c2c2c}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.4 system-ui,sans-serif}
+  main{max-width:min(2200px,96vw);margin:0 auto;padding:1.067rem}
+  h1{font-size:1.467rem;margin:0.533rem 0 1.067rem}
+  .card{background:var(--card);border-radius:0.8rem;padding:0.933rem;margin-bottom:0.933rem}
+  .row{display:flex;gap:0.533rem;flex-wrap:wrap;align-items:center}
+  select,input,button{font:inherit;border-radius:0.533rem;border:1px solid var(--line);background:#262626;color:var(--fg);padding:0.6rem 0.8rem}
+  input{flex:1;min-width:12rem}
+  button{cursor:pointer}
+  button.primary{background:var(--green);color:#000;border:0;font-weight:700}
+  button.danger{background:var(--red);border:0;color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  .mut{color:var(--mut);font-size:0.867rem}
+  #status{min-height:1.333rem;color:var(--mut);margin:0.4rem 0}
+  #status.err{color:var(--red)}
+  ul{list-style:none;margin:0;padding:0;max-height:55vh;overflow:auto}
+  li{display:flex;gap:0.667rem;align-items:center;padding:0.533rem 0.267rem;border-bottom:1px solid var(--line)}
+  li .n{width:2.267rem;text-align:right;color:var(--mut);font-size:0.867rem}
+  li .t{flex:1;min-width:0}
+  li .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  li .t span{color:var(--mut);font-size:0.867rem}
+  .dup{background:#e5484d22;color:#ff8f93;font-size:0.8rem;padding:0.133rem 0.533rem;border-radius:6.6rem;white-space:nowrap}
+  li button{padding:0.333rem 0.667rem;font-size:0.867rem}
+  code{background:#000;padding:0.133rem 0.4rem;border-radius:0.333rem;user-select:all}
+  ol li{display:list-item;border:0}
+  #now{display:none;position:sticky;top:0;z-index:5;border:1px solid var(--green)}
+  #now b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #nowImg{width:4.267rem;height:4.267rem;border-radius:0.4rem;object-fit:cover;background:#000}
+  .bar{display:flex;align-items:center;gap:0.533rem;margin:0.2rem 0;font-size:0.867rem}
+  .bar .bl{width:10rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar .bb{flex:1;background:#2c2c2c;border-radius:0.267rem;height:0.667rem;overflow:hidden}
+  .bar .bb i{display:block;height:100%;background:var(--green)}
+  .bar .bv{width:2.4rem;text-align:right;color:var(--mut)}
+  .kpis{display:flex;gap:1.2rem;flex-wrap:wrap;margin-bottom:0.667rem}
+  .kpis div b{display:block;font-size:1.333rem}
+  #stats h3{font-size:0.933rem;margin:0.933rem 0 0.4rem;color:var(--mut)}
+
+  html{font-size:clamp(15px,0.4vw + 10px,22px)}
+  #status:empty{display:none}
+  #now .row>div{flex:1 1 10rem}
+  #plHead{display:flex;gap:.9rem;align-items:center;margin-bottom:.8rem}
+  #plImg{width:6rem;height:6rem;border-radius:.5rem;object-fit:cover;background:#000;flex:none;box-shadow:0 .3rem 1rem #0008}
+  #plHead b{display:block;font-size:1.25rem;line-height:1.2;overflow-wrap:anywhere}
+  .layout{display:block}
+  .side{min-width:0}
+  .mainCol{min-width:0}
+  @media (min-width:1000px){
+    .layout{display:grid;grid-template-columns:minmax(24rem,0.85fr) minmax(0,1.5fr);gap:1.2rem;align-items:start}
+    .side{position:sticky;top:.8rem;max-height:calc(100vh - 1.6rem);overflow:auto}
+    #now{position:static}
+    .mainCol>.card>ul{max-height:calc(100vh - 7rem)}
+    #bad ul,#liked ul{max-height:50vh}
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>🔀 Echte Shuffle voor Spotify</h1>
+  <div id="storeWarn" style="display:none;margin-bottom:12px;padding:10px;border-radius:8px;background:#f5a62322;color:#ffb454"></div>
+
+  <div id="setup" class="card" hidden>
+    <div id="setupErr" style="display:none;margin-bottom:12px;padding:10px;border-radius:8px;background:#e5484d22;color:#ff8f93"></div>
+    <div class="row" id="setupRetry" style="display:none;margin-bottom:12px"><button class="primary" id="relogin">Opnieuw inloggen bij Spotify</button></div>
+    <b>Eenmalige instelling</b>
+    <ol class="mut">
+      <li>Ga naar <a href="https://developer.spotify.com/dashboard" target="_blank" style="color:var(--green)">developer.spotify.com/dashboard</a> en maak een app aan.</li>
+      <li>Vul bij <i>Redirect URI</i> exact dit in: <code id="redir"></code></li>
+      <li>Kies bij "APIs used" de <i>Web API</i> en sla op.</li>
+      <li>Kopieer het <i>Client ID</i> van de app en plak het hieronder.</li>
+    </ol>
+    <div class="row">
+      <input id="cid" placeholder="Client ID">
+      <button class="primary" id="saveCid">Opslaan en inloggen</button>
+    </div>
+  </div>
+
+  <div id="app" hidden>
+   <div class="layout"><div class="side">
+    <div id="now" class="card"><div class="row">
+      <img id="nowImg" alt="">
+      <div style="flex:1 1 10rem;min-width:0"><span class="mut">Nu aan het afspelen</span><b id="nowT"></b><span class="mut" id="nowA"></span></div>
+      <button id="prev">⏮</button><button id="pp">⏸</button><button id="next">⏭</button>
+      <select id="sleep" title="Sleeptimer"><option value="0">😴 Timer uit</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option><option value="90">90 min</option></select>
+    </div></div>
+    <div class="card">
+      <div id="plHead" hidden><img id="plImg" alt=""><div><b id="plName"></b><span class="mut" id="plOwner"></span></div></div>
+      <div class="row">
+        <select id="pl" style="flex:1;min-width:200px"></select>
+        <button class="primary" id="go">🔀 Shuffle &amp; speel</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <select id="dev" style="flex:1;min-width:200px"></select>
+        <button id="refDev" title="Apparaten verversen">↻</button>
+      </div>
+      <label class="mut" style="display:block;margin-top:8px"><input type="checkbox" id="spread" checked style="min-width:0;flex:none"> Slimme shuffle: zelfde artiest zoveel mogelijk uit elkaar</label>
+      <div class="mut" style="margin-top:6px">Open Spotify op je telefoon, pc of speaker zodat het apparaat in de lijst verschijnt.</div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <input id="q" placeholder="Zoek op artiest of nummer…">
+        <label class="mut"><input type="checkbox" id="all" style="min-width:0;flex:none"> alle playlists</label>
+      </div>
+      <div class="row" style="margin-top:8px;justify-content:space-between">
+        <span id="count" class="mut"></span>
+        <span class="row">
+          <label class="mut"><input type="checkbox" id="onlyDup" style="min-width:0;flex:none"> alleen dubbele</label>
+          <button class="danger" id="rmDup" disabled>Verwijder dubbele</button>
+          <button id="exp">⬇ Exporteer</button>
+          <button id="stbtn">📊 Statistieken</button>
+          <button id="badbtn">🚫 Niet afspeelbaar</button>
+          <button id="likedbtn">❤️ Liked zonder playlist</button>
+          <button id="bkbtn">💾 Back-up</button>
+        </span>
+      </div>
+    </div>
+
+   </div><div class="mainCol">
+    <div id="status"></div>
+    <div id="stats" class="card" hidden></div>
+    <div id="bad" class="card" hidden></div>
+    <div id="liked" class="card" hidden></div>
+    <div class="card"><ul id="list"></ul></div>
+    <div class="mut"><button id="logout">Uitloggen</button></div>
+   </div></div>
+  </div>
+</main>
+
+<script>
+const API = 'https://api.spotify.com/v1';
+const SCOPES = ['playlist-read-private','playlist-read-collaborative','playlist-modify-private','playlist-modify-public','user-read-playback-state','user-modify-playback-state','user-read-private','user-library-read'].join(' ');
+const REDIRECT = location.origin + location.pathname;
+const $ = id => document.getElementById(id);
+// Opslag: eerst localStorage (blijft bewaard), anders sessionStorage (alleen zolang dit tabblad open is), anders geheugen
+const mem={};
+function pickStore(){
+  for(const name of ['localStorage','sessionStorage']){
+    try{
+      const st=window[name]; const k='__test';
+      st.setItem(k,'1'); const ok=st.getItem(k)==='1'; st.removeItem(k);
+      if(ok) return {st,name};
+    }catch{}
+  }
+  return {st:null,name:'geheugen'};
+}
+const STORE=pickStore();
+const ls = {
+  get:k=>{try{return STORE.st?STORE.st.getItem(k):(k in mem?mem[k]:null)}catch{return null}},
+  set:(k,v)=>{try{if(STORE.st)STORE.st.setItem(k,v);else mem[k]=String(v)}catch{}},
+  del:k=>{try{if(STORE.st)STORE.st.removeItem(k);else delete mem[k]}catch{}}
+};
+let playlists=[], tracksCache={}, current=[], me=null;
+
+function status(msg,err){const s=$('status');s.textContent=msg||'';s.className=err?'err':''}
+
+/* ---------- Inloggen (PKCE) ---------- */
+const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n))).map(b=>'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[b%62]).join('');
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
+
+async function login(){
+  const verifier = rnd(64);
+  ls.set('verifier', verifier);
+  const challenge = b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  const p = new URLSearchParams({client_id:ls.get('cid'),response_type:'code',redirect_uri:REDIRECT,scope:SCOPES,code_challenge_method:'S256',code_challenge:challenge});
+  location.href = 'https://accounts.spotify.com/authorize?'+p;
+}
+async function tokenRequest(params){
+  const r = await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:ls.get('cid'),...params})});
+  const j = await r.json();
+  if(!r.ok) throw new Error(j.error_description||j.error||'Inloggen mislukt');
+  ls.set('access', j.access_token);
+  ls.set('expires', Date.now()+j.expires_in*1000-60000);
+  if(j.refresh_token) ls.set('refresh', j.refresh_token);
+}
+async function token(){
+  if(Date.now() > +ls.get('expires')){
+    await tokenRequest({grant_type:'refresh_token',refresh_token:ls.get('refresh')});
+  }
+  return ls.get('access');
+}
+
+/* ---------- API-helper ---------- */
+let blockedUntil=0, blockInfo={};
+async function api(path, opt={}, retry=0){
+  if(Date.now()<blockedUntil){const e=new Error('Too many requests');e.status=429;e.quota=blockInfo.quota;e.reason=blockInfo.reason;throw e}
+  const r = await fetch(path.startsWith('http')?path:API+path,{
+    method:opt.method||'GET',
+    headers:{Authorization:'Bearer '+await token(),...(opt.body?{'Content-Type':'application/json'}:{})},
+    body:opt.body?JSON.stringify(opt.body):undefined
+  });
+  if(r.status===429){
+    // Spotify kent twee soorten: een korte rem (rate limit) en een quota die op is (QUOTA_EXCEEDED, kan uren duren)
+    const ra=+r.headers.get('Retry-After');
+    let reason=''; try{const j=JSON.parse(await r.text()); reason=(j&&(j.reason||(j.error&&j.error.reason)))||''}catch{}
+    const quota=/QUOTA/i.test(reason);
+    const wait=ra>0?ra:(quota?1800:([5,15,30][retry]||60));
+    if(!quota && retry<2 && wait<=30){
+      status(`Spotify vraagt even te wachten… ${wait} s`);
+      await new Promise(res=>setTimeout(res,wait*1000));
+      return api(path,opt,retry+1);
+    }
+    // niet blijven aandringen, dat maakt het alleen erger
+    blockedUntil=Date.now()+Math.max(wait,60)*1000;
+    blockInfo={quota,reason,wait};
+    const e=new Error('Too many requests');e.status=429;e.quota=quota;e.reason=reason;throw e;
+  }
+  if(r.status===204) return null;
+  const txt = await r.text();
+  let j=null; try{j=txt?JSON.parse(txt):null}catch{}
+  if(!r.ok){const e=new Error((j&&j.error&&j.error.message)||('Fout '+r.status));e.status=r.status;throw e}
+  return j;
+}
+// probeer nieuwe en oude endpoint-namen (Spotify heeft die in 2026 deels hernoemd)
+async function tryPaths(paths, opt){
+  let last;
+  for(const p of paths){
+    try{return await api(p,opt)}catch(e){last=e;if(![400,404,405].includes(e.status))throw e}
+  }
+  throw last;
+}
+
+/* ---------- Data laden ---------- */
+async function loadPlaylists(){
+  let url='/me/playlists?limit=50', out=[];
+  while(url){const j=await api(url);out.push(...j.items.filter(p=>p&&!/^(🔀 Random|🚫 Niet beschikbaar|❤️ Liked zonder playlist)/.test(p.name)));url=j.next}
+  playlists=out;
+  const sel=$('pl');
+  sel.innerHTML=out.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('');
+  const saved=ls.get('lastPl'); const idx=out.findIndex(p=>p.id===saved);
+  if(idx>=0) sel.value=idx;
+  showPlImg();
+}
+function forgetTracks(id){delete tracksCache[id]; ls.del('tc3_'+id)}
+function showPlImg(){
+  const p=playlists[$('pl').value];
+  if(!p){$('plHead').hidden=true;return}
+  const im=(p.images||[]).filter(Boolean);
+  const url=(im[0]&&im[0].url)||'';
+  $('plHead').hidden=false;
+  $('plName').textContent=p.name;
+  $('plOwner').textContent=p.owner&&p.owner.display_name?'Van '+p.owner.display_name:'';
+  $('plImg').src=url;
+  $('plImg').style.display=url?'block':'none';
+}
+async function loadTracks(pl){
+  if(tracksCache[pl.id]) return tracksCache[pl.id];
+  if(pl.snapshot_id){
+    try{
+      const c=JSON.parse(ls.get('tc3_'+pl.id)||'null');
+      if(c&&c.snap===pl.snapshot_id&&Array.isArray(c.out)){
+        c.out.forEach(t=>{t.plName=pl.name});
+        markDupes(c.out); c.out.bad=c.bad||[];
+        tracksCache[pl.id]=c.out; return c.out;
+      }
+    }catch{}
+  }
+  let out=[]; const bad=[];
+  const page = async (off)=>{
+    const q=`?limit=50&offset=${off}&market=from_token`;
+    return tryPaths([`/playlists/${pl.id}/items${q}`,`/playlists/${pl.id}/tracks${q}`]);
+  };
+  let off=0;
+  while(true){
+    const j=await page(off);
+    j.items.forEach((it,i)=>{
+      const t=it.track||it.item;
+      const pos=off+i;
+      if(!t){bad.push({pos,name:'(onbekend nummer)',artists:'',album:'',reason:'Verwijderd uit Spotify',plName:pl.name});return}
+      if(t.type!=='track') return;
+      const base={uri:t.uri,id:t.id,name:t.name,artists:(t.artists||[]).map(a=>a.name).join(', '),album:t.album?.name||'',dur:t.duration_ms||0,year:parseInt((t.album&&t.album.release_date)||'',10)||0,orig:(t.linked_from&&t.linked_from.uri)||t.uri,pos,pl:pl.id,plName:pl.name};
+      if(t.is_local){bad.push({...base,reason:'Lokaal bestand (alleen beschikbaar op het apparaat waar het staat)'});return}
+      if(t.is_playable===false){bad.push({...base,reason:'Deze uitgave is in jouw land niet afspeelbaar'});return}
+      if(t.uri) out.push(base);
+    });
+    off+=j.items.length;
+    status(`Laden: ${pl.name} (${off})…`);
+    if(!j.next||!j.items.length) break;
+  }
+  if(pl.snapshot_id) ls.set('tc3_'+pl.id,JSON.stringify({snap:pl.snapshot_id,out,bad}));
+  markDupes(out);
+  out.bad=bad;
+  tracksCache[pl.id]=out;
+  return out;
+}
+const norm = s => s.toLowerCase().replace(/\s*[-–]\s*(remaster(ed)?|\d{4}.*|single version|radio edit|mono|stereo).*$/,'').replace(/[\(\[].*?(remaster|mono|stereo|version|edit|live).*?[\)\]]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+function markDupes(list){
+  const seen=new Map();
+  list.forEach(t=>{
+    const key=norm(t.name)+'|'+norm(t.artists.split(',')[0]);
+    t.key=key;
+    if(seen.has(key)){t.dup=true;t.dupOf=seen.get(key)}else{t.dup=false;seen.set(key,t)}
+  });
+  // markeer ook het origineel als er dubbele van bestaan
+  list.forEach(t=>{if(t.dup) t.dupOf.hasDup=true});
+}
+
+/* ---------- Weergave ---------- */
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function refresh(){
+  try{
+    const all=$('all').checked;
+    let list=[];
+    if(all){for(const p of playlists) list.push(...await loadTracks(p));}
+    else{const p=playlists[$('pl').value]; if(!p) return; list=await loadTracks(p)}
+    // dubbelen over playlists heen: welke nummers staan ook in een andere playlist?
+    if(all){
+      const m={};
+      list.forEach(t=>{(m[t.key]=m[t.key]||new Set()).add(t.plName)});
+      list.forEach(t=>{t.cross=[...m[t.key]].filter(n=>n!==t.plName)});
+    }else{
+      list.forEach(t=>{t.cross=[]});
+    }
+    current=list;
+    buildBad();
+    if(!$('stats').hidden) setTimeout(buildStats,0);
+    status('');
+    render();
+  }catch(e){if(e.status===429)handle429(refresh);else status(e.message,true)}
+}
+function render(){
+  const q=$('q').value.trim().toLowerCase(), onlyDup=$('onlyDup').checked;
+  const words=q.split(/\s+/).filter(Boolean);
+  const shown=current.filter(t=>{
+    if(onlyDup && !(t.dup||t.hasDup||(t.cross&&t.cross.length))) return false;
+    const hay=(t.name+' '+t.artists+' '+t.album).toLowerCase();
+    return words.every(w=>hay.includes(w));
+  });
+  lastShown=shown;
+  const dupCount=current.filter(t=>t.dup).length;
+  const crossCount=current.filter(t=>t.cross&&t.cross.length).length;
+  $('count').textContent=`${shown.length} van ${current.length} nummers · ${dupCount} dubbel`+(crossCount?` · ${crossCount} ook in andere playlist`:'');
+  $('rmDup').disabled=$('all').checked||dupCount===0;
+  $('list').innerHTML=shown.slice(0,500).map((t,i)=>`<li>
+    <span class="n">${t.pos+1}</span>
+    <div class="t"><b>${esc(t.name)}</b><span>${esc(t.artists)} · ${esc(t.album)}${$('all').checked?' · '+esc(t.plName):''}</span></div>
+    ${(t.dup||t.hasDup)?'<span class="dup">dubbel</span>':''}
+    ${(t.cross&&t.cross.length)?'<span class="dup" style="background:#3b82f622;color:#7db3ff">ook in: '+esc(t.cross.join(', '))+'</span>':''}
+    <button data-uri="${t.uri}">▶</button></li>`).join('')
+    + (shown.length>500?`<li class="mut">… nog ${shown.length-500} meer, verfijn je zoekopdracht</li>`:'');
+}
+
+/* ---------- Afspelen ---------- */
+async function loadDevices(){
+  try{
+    const j=await api('/me/player/devices');
+    const sel=$('dev'); const prev=ls.get('lastDev');
+    sel.innerHTML=j.devices.length?j.devices.map(d=>`<option value="${d.id}">${esc(d.name)} (${esc(d.type)})${d.is_active?' ●':''}</option>`).join(''):'<option value="">Geen apparaat gevonden – open Spotify</option>';
+    if(j.devices.find(d=>d.id===prev)) sel.value=prev;
+    else{const a=j.devices.find(d=>d.is_active); if(a) sel.value=a.id}
+  }catch(e){status(e.message,true)}
+}
+function shuffle(a){
+  a=a.slice();
+  for(let i=a.length-1;i>0;i--){
+    const r=new Uint32Array(1);let j;
+    do{crypto.getRandomValues(r);}while(r[0]>=Math.floor(4294967296/(i+1))*(i+1));
+    j=r[0]%(i+1);
+    [a[i],a[j]]=[a[j],a[i]];
+  }
+  return a;
+}
+async function getMe(){if(!me) me=await api('/me');return me}
+async function ensureMixPlaylist(src){
+  const key='mix_'+src.id; const id=ls.get(key);
+  if(id){try{await api('/playlists/'+id+'?fields=id');return id}catch{}}
+  const name='🔀 Random – '+src.name;
+  const body={name,public:false,description:'Door Echte Shuffle gemaakt, wordt telkens overschreven.'};
+  let j;
+  try{j=await api('/me/playlists',{method:'POST',body})}
+  catch(e){const u=await getMe(); j=await api(`/users/${u.id}/playlists`,{method:'POST',body})}
+  ls.set(key,j.id);
+  return j.id;
+}
+async function playShuffled(){
+  const src=playlists[$('pl').value];
+  const dev=$('dev').value;
+  if(!dev){status('Kies eerst een apparaat (open Spotify op een apparaat en druk op ↻).',true);return}
+  $('go').disabled=true;
+  try{
+    const tracks=await loadTracks(src);
+    if(!tracks.length) throw new Error('Deze playlist heeft geen speelbare nummers.');
+    const uniq=[]; const seenU=new Set();
+    tracks.forEach(t=>{if(!seenU.has(t.uri)){seenU.add(t.uri);uniq.push(t)}});
+    const uris=($('spread').checked?spreadShuffle(uniq):shuffle(uniq)).map(t=>t.uri);
+    status('Willekeurige volgorde klaarzetten…');
+    const mix=await ensureMixPlaylist(src);
+    const put=(i)=>tryPaths([`/playlists/${mix}/items`,`/playlists/${mix}/tracks`],{method:'PUT',body:{uris:uris.slice(0,100)}});
+    await put();
+    for(let i=100;i<uris.length;i+=100){
+      status(`Nummers toevoegen… ${i}/${uris.length}`);
+      await tryPaths([`/playlists/${mix}/items`,`/playlists/${mix}/tracks`],{method:'POST',body:{uris:uris.slice(i,i+100)}});
+    }
+    ls.set('lastDev',dev); ls.set('lastPl',src.id);
+    await api('/me/player/play?device_id='+dev,{method:'PUT',body:{context_uri:'spotify:playlist:'+mix}});
+    try{await api('/me/player/shuffle?state=false&device_id='+dev,{method:'PUT'})}catch{}
+    status(`▶ Speelt ${uris.length} nummers in willekeurige volgorde.`);
+  }catch(e){status(e.message,true)}
+  $('go').disabled=false;
+}
+async function playOne(uri){
+  const dev=$('dev').value;
+  if(!dev){status('Kies eerst een apparaat.',true);return}
+  try{await api('/me/player/play?device_id='+dev,{method:'PUT',body:{uris:[uri]}});status('')}catch(e){status(e.message,true)}
+}
+
+/* ---------- Verwijderen uit playlist (nieuwe API: veld "items") ---------- */
+function errMsg(e){
+  if(e.status===429) return e.quota?'De gebruiksruimte (quota) van je Spotify-app is op. Dat kan uren duren.':'Spotify heeft de app tijdelijk gebremst (te veel verzoeken). Even geduld, het lukt zo weer.';
+  return e.status===403
+    ? `Spotify weigert dit (403${e.message?': '+e.message:''}). Dat kan gebeuren als je niet de eigenaar van de playlist bent.`
+    : e.message;
+}
+async function removeItems(plId, entries){
+  const withPos=entries.map(e=>({uri:e.uri,positions:[e.pos]}));
+  const plain=[...new Set(entries.map(e=>e.uri))].map(uri=>({uri}));
+  const attempts=[
+    [`/playlists/${plId}/items`,{items:withPos}],
+    [`/playlists/${plId}/items`,{items:plain}],
+    [`/playlists/${plId}/tracks`,{tracks:withPos}],
+  ];
+  let last;
+  for(const [path,body] of attempts){
+    try{return await api(path,{method:'DELETE',body})}
+    catch(e){last=e;if(![400,403,404,405].includes(e.status))throw e}
+  }
+  throw last;
+}
+
+/* ---------- Dubbele verwijderen ---------- */
+async function removeDupes(){
+  const src=playlists[$('pl').value];
+  const dups=current.filter(t=>t.dup).sort((a,b)=>b.pos-a.pos);
+  if(!dups.length) return;
+  if(!confirm(`${dups.length} dubbele nummers verwijderen uit "${src.name}"?\nHet eerste exemplaar van elk nummer blijft staan.`)) return;
+  try{
+    for(let i=0;i<dups.length;i+=100){
+      const batch=dups.slice(i,i+100);
+      await removeItems(src.id,batch.map(t=>({uri:t.orig||t.uri,pos:t.pos})));
+    }
+    // als Spotify de positie negeert, kan ook het bewaarde exemplaar zijn verdwenen: dan zetten we dat terug
+    const reAdd=[...new Set(dups.filter(t=>t.dupOf&&(t.dupOf.orig||t.dupOf.uri)===(t.orig||t.uri)).map(t=>t.orig||t.uri))];
+    forgetTracks(src.id);
+    status(`${dups.length} dubbele nummers verwijderd.`);
+    await refresh();
+    if(reAdd.length){
+      const now=new Set((tracksCache[src.id]||[]).map(t=>t.orig||t.uri));
+      const miss=reAdd.filter(u=>!now.has(u));
+      if(miss.length){
+        for(let i=0;i<miss.length;i+=100) await tryPaths([`/playlists/${src.id}/items`,`/playlists/${src.id}/tracks`],{method:'POST',body:{uris:miss.slice(i,i+100)}});
+        forgetTracks(src.id);
+        await refresh();
+      }
+    }
+  }catch(e){status(errMsg(e),true)}
+}
+
+/* ---------- Uitgegrijsde (niet beschikbare) nummers ---------- */
+let badItems=[]; const altCache={}; const addedAlt=new Set();
+const keyOf = t => (t.pl||'')+'|'+t.pos;
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+function buildBad(){
+  const pls=$('all').checked?playlists:[playlists[$('pl').value]];
+  const L=[];
+  pls.forEach(p=>{const tr=p&&tracksCache[p.id]; if(tr&&tr.bad) L.push(...tr.bad)});
+  badItems=L;
+  const ul0=$('bad').querySelector('ul'); const sc=ul0?ul0.scrollTop:0;
+  $('badbtn').textContent='🚫 Niet afspeelbaar ('+L.length+')';
+  $('bad').innerHTML=L.length
+    ? `<div class="row" style="justify-content:space-between"><b>Uitgegrijsde nummers (${L.length})</b><span class="row"><button onclick="searchAllAlt()">🔍 Zoek alternatieven voor alle</button><button onclick="copyBad()">📋 Zet in aparte playlist</button></span></div><div class="mut" style="margin:4px 0 8px">Deze uitgave is in jouw land niet afspeelbaar. Het nummer zelf bestaat vaak nog wel als andere uitgave (remaster, compilatie). Deze nummers doen niet mee aan de shuffle.</div><ul>`
+      + L.map((t,i)=>{
+          const alts=t.alts;
+          let altHtml='';
+          if(alts){
+            altHtml=alts.length
+              ? alts.map((a,j)=>`<div class="mut" style="margin-top:4px">↳ ${esc(a.name)} · ${esc(a.album)}${a.year?' ('+a.year+')':''} <button data-play="${a.uri}">▶ Luister</button> ${t.pl?`<button data-add="${i}|${j}">${addedAlt.has(t.pl+'|'+a.uri)?'✔ toegevoegd':'+ Voeg toe aan playlist'}</button>`:''}</div>`).join('')
+              : '<div class="mut" style="margin-top:4px">Geen alternatief gevonden.</div>';
+          }
+          return `<li><span class="n">${t.pos+1}</span><div class="t"><b>${esc(t.name)}</b><span>${esc([t.artists,t.album].filter(Boolean).join(' · '))}${$('all').checked?' · '+esc(t.plName):''}</span><span style="display:block;color:#ff8f93">${esc(t.reason)}</span>${altHtml}</div>${(t.name&&t.pl)?`<button data-alt="${i}">🔍 alternatief</button>`:''}${(t.pl&&t.orig&&!t.orig.startsWith('spotify:local:'))?`<button class="danger" data-del="${i}">🗑 Verwijder</button>`:''}${t.id?`<a class="mut" target="_blank" href="https://open.spotify.com/track/${t.id}">open</a>`:''}</li>`;
+        }).join('')
+      + '</ul>'
+    : 'Geen uitgegrijsde nummers gevonden.';
+  const ul=$('bad').querySelector('ul'); if(ul) ul.scrollTop=sc;
+}
+async function searchAlt(i){
+  const t=badItems[i]; if(!t||!t.name) return;
+  const artist=(t.artists||'').split(', ')[0];
+  const clean=norm(t.name);
+  const q=`track:${clean} artist:${artist}`;
+  try{
+    const j=await api('/search?type=track&limit=10&market=from_token&q='+encodeURIComponent(q));
+    const items=(j.tracks&&j.tracks.items)||[];
+    const want=artist.toLowerCase();
+    const seen=new Set();
+    const res=items.filter(x=>x && x.is_playable!==false && x.uri!==t.uri && x.uri!==t.orig
+        && norm(x.name)===clean
+        && (x.artists||[]).some(a=>{const n=a.name.toLowerCase();return n.includes(want)||want.includes(n)}))
+      .filter(x=>{if(seen.has(x.uri))return false;seen.add(x.uri);return true})
+      .map(x=>({uri:x.uri,id:x.id,name:x.name,album:(x.album&&x.album.name)||'',year:((x.album&&x.album.release_date)||'').slice(0,4)}));
+    t.alts=res.slice(0,5);
+  }catch(e){status(e.message,true)}
+}
+async function searchAllAlt(){
+  const todo=badItems.map((t,i)=>i).filter(i=>{const t=badItems[i];return t.name&&t.pl&&!t.alts});
+  for(let n=0;n<todo.length;n++){
+    status(`Alternatieven zoeken… ${n+1}/${todo.length}`);
+    await searchAlt(todo[n]);
+    await sleep(150);
+  }
+  buildBad();
+  const withAlt=badItems.filter(t=>(t.alts||[]).length).length;
+  status(`Klaar: voor ${withAlt} van de ${badItems.length} nummers is een alternatief gevonden.`);
+}
+async function addAlt(i,j){
+  const t=badItems[i]; const a=t&&(t.alts||[])[j];
+  if(!t||!a||!t.pl) return;
+  try{
+    await tryPaths([`/playlists/${t.pl}/items`,`/playlists/${t.pl}/tracks`],{method:'POST',body:{uris:[a.uri]}});
+    addedAlt.add(t.pl+'|'+a.uri); ls.del('tc3_'+t.pl);
+    status(`✔ "${a.name}" (${a.album}) toegevoegd aan "${t.plName}". Ververs de pagina om de lijst bij te werken.`);
+    buildBad();
+  }catch(e){status(errMsg(e),true)}
+}
+async function removeBad(i){
+  const t=badItems[i];
+  if(!t||!t.pl||!t.orig) return;
+  const added=(t.alts||[]).some(a=>addedAlt.has(t.pl+'|'+a.uri));
+  const msg=`"${t.name}" verwijderen uit "${t.plName}"?`+(added?'':'\n\nLet op: je hebt nog geen alternatief aan de playlist toegevoegd.');
+  if(!confirm(msg)) return;
+  try{
+    await removeItems(t.pl,[{uri:t.orig,pos:t.pos}]);
+    ls.del('tc3_'+t.pl);
+    const tr=tracksCache[t.pl];
+    if(tr){
+      tr.bad=(tr.bad||[]).filter(x=>x!==t);
+      // posities schuiven op na het verwijderen
+      tr.forEach(x=>{if(x.pos>t.pos)x.pos--});
+      tr.bad.forEach(x=>{if(x.pos>t.pos)x.pos--});
+    }
+    status(`🗑 "${t.name}" verwijderd uit "${t.plName}".`);
+    buildBad(); render();
+  }catch(e){status(errMsg(e),true)}
+}
+$('bad').addEventListener('click',async e=>{
+  const a=e.target.closest('button[data-alt]');
+  if(a){const i=+a.dataset.alt;a.disabled=true;a.textContent='Zoeken…';await searchAlt(i);buildBad();return}
+  const d=e.target.closest('button[data-del]');
+  if(d){d.disabled=true;await removeBad(+d.dataset.del);return}
+  const pl=e.target.closest('button[data-play]');
+  if(pl){playOne(pl.dataset.play);return}
+  const b=e.target.closest('button[data-add]');
+  if(b){const [i,j]=b.dataset.add.split('|').map(Number);b.disabled=true;await addAlt(i,j)}
+});
+$('badbtn').onclick=()=>{const b=$('bad');b.hidden=!b.hidden};
+
+async function copyBad(){
+  const all=$('all').checked;
+  const pls=all?playlists:[playlists[$('pl').value]];
+  const L=[];
+  pls.forEach(p=>{const tr=p&&tracksCache[p.id]; if(tr&&tr.bad) L.push(...tr.bad)});
+  const uris=[...new Set(L.filter(t=>t.orig&&!t.orig.startsWith('spotify:local:')).map(t=>t.orig))];
+  const skipped=L.length-uris.length;
+  if(!uris.length){status('Er zijn geen nummers die in een playlist gezet kunnen worden.',true);return}
+  const name=all?'🚫 Niet beschikbaar – alle playlists':'🚫 Niet beschikbaar – '+pls[0].name;
+  try{
+    status('Playlist klaarzetten…');
+    const key='badpl_'+(all?'all':pls[0].id);
+    let id=ls.get(key);
+    if(id){try{await api('/playlists/'+id+'?fields=id')}catch{id=null}}
+    if(!id){
+      const body={name,public:false,description:'Door Echte Shuffle gemaakt: nummers die uitgegrijsd zijn.'};
+      let j;
+      try{j=await api('/me/playlists',{method:'POST',body})}
+      catch(e){const u=await getMe(); j=await api(`/users/${u.id}/playlists`,{method:'POST',body})}
+      id=j.id; ls.set(key,id);
+    }
+    await tryPaths([`/playlists/${id}/items`,`/playlists/${id}/tracks`],{method:'PUT',body:{uris:uris.slice(0,100)}});
+    for(let i=100;i<uris.length;i+=100){
+      await tryPaths([`/playlists/${id}/items`,`/playlists/${id}/tracks`],{method:'POST',body:{uris:uris.slice(i,i+100)}});
+    }
+    status(`✔ ${uris.length} nummers gezet in "${name}".`+(skipped>0?` ${skipped} kon niet mee (lokaal bestand of verwijderd uit Spotify).`:''));
+  }catch(e){status(e.message,true)}
+}
+
+/* ---------- Liked Songs zonder playlist ---------- */
+let likedMissing=[], likedTotal=0, likedHideSimilar=false, likedSkipped=0;
+async function loadLiked(){
+  let url='/me/tracks?limit=50&market=from_token', out=[];
+  while(url){
+    const j=await api(url);
+    out.push(...j.items.filter(x=>x&&x.track&&x.track.uri).map(x=>x.track));
+    status(`Liked Songs laden… ${out.length}`);
+    url=j.next;
+  }
+  return out;
+}
+async function showLiked(){
+  const box=$('liked');
+  if(!box.hidden){box.hidden=true;return}
+  box.hidden=false;
+  box.innerHTML='Bezig met laden…';
+  try{
+    const have=new Set(), keys=new Set(); likedSkipped=0;
+    for(const p of playlists){
+      let tr;
+      try{tr=await loadTracks(p)}catch(e){likedSkipped++;continue}
+      tr.forEach(t=>{have.add(t.uri);have.add(t.orig||t.uri);keys.add(t.key)});
+      (tr.bad||[]).forEach(t=>{
+        if(t.uri) have.add(t.uri); if(t.orig) have.add(t.orig);
+        if(t.name) keys.add(norm(t.name)+'|'+norm((t.artists||'').split(',')[0]));
+      });
+    }
+    const liked=await loadLiked();
+    likedTotal=liked.length;
+    likedMissing=liked.filter(t=>!have.has(t.uri)).map(t=>{
+      const artists=(t.artists||[]).map(a=>a.name).join(', ');
+      return {uri:t.uri,id:t.id,name:t.name,artists,album:(t.album&&t.album.name)||'',playable:t.is_playable!==false,
+        similar:keys.has(norm(t.name)+'|'+norm(artists.split(',')[0]))};
+    });
+    status('');
+    renderLiked();
+  }catch(e){
+    box.innerHTML='';
+    box.hidden=true;
+    status(e.status===403||e.status===401?'Liked Songs ophalen mislukt. Klik op Uitloggen en log opnieuw in om het extra recht te geven.':errMsg(e),true);
+  }
+}
+const visibleLiked = () => likedHideSimilar?likedMissing.filter(x=>!x.similar):likedMissing;
+function renderLiked(){
+  const box=$('liked'), L=visibleLiked();
+  const keep=$('likedTarget')?$('likedTarget').value:$('pl').value;
+  const ul0=box.querySelector('ul'); const sc=ul0?ul0.scrollTop:0;
+  const sel=`<select id="likedTarget" style="flex:1;min-width:160px">${playlists.map((p,i)=>`<option value="${i}"${String(i)===String(keep)?' selected':''}>${esc(p.name)}</option>`).join('')}</select>`;
+  const similarCount=likedMissing.filter(x=>x.similar).length;
+  box.innerHTML=`<b>Liked Songs die in geen enkele playlist staan (${likedMissing.length} van ${likedTotal})</b>
+    <div class="mut" style="margin:4px 0 8px">Vergeleken met al je playlists, op basis van exact hetzelfde nummer.${likedSkipped?` ${likedSkipped} playlist(s) konden niet worden gelezen en zijn overgeslagen.`:''}${similarCount?` Bij ${similarCount} nummers staat wel een andere uitgave (zelfde titel en artiest) in een playlist.`:''}</div>
+    <label class="mut" style="display:block;margin-bottom:8px"><input type="checkbox" id="likedHide" ${likedHideSimilar?'checked':''} style="min-width:0;flex:none"> verberg nummers waarvan een andere uitgave al in een playlist staat</label>
+    <div class="row" style="margin-bottom:8px"><span class="mut">Toevoegen aan:</span>${sel}<button id="likedAddAll"${L.length?'':' disabled'}>+ Alle ${L.length} toevoegen</button><button id="likedNew"${L.length?'':' disabled'}>📋 Zet in aparte playlist</button></div>
+    <ul>${L.slice(0,500).map(t=>`<li><div class="t"><b>${esc(t.name)}</b><span>${esc(t.artists)} · ${esc(t.album)}</span>${t.similar?'<span style="display:block;color:#7db3ff">Andere uitgave staat al in een playlist</span>':''}${t.playable?'':'<span style="display:block;color:#ff8f93">Niet afspeelbaar in jouw land</span>'}</div><button data-lplay="${t.uri}">▶</button><button data-ladd="${t.uri}">+ Toevoegen</button></li>`).join('')}${L.length>500?`<li class="mut">… nog ${L.length-500} meer</li>`:''}</ul>`;
+  const ul=box.querySelector('ul'); if(ul) ul.scrollTop=sc;
+}
+async function addLiked(uris){
+  const target=playlists[$('likedTarget').value];
+  if(!target||!uris.length) return;
+  if(uris.length>1 && !confirm(`${uris.length} nummers toevoegen aan "${target.name}"?`)) return;
+  try{
+    for(let i=0;i<uris.length;i+=100){
+      await tryPaths([`/playlists/${target.id}/items`,`/playlists/${target.id}/tracks`],{method:'POST',body:{uris:uris.slice(i,i+100)}});
+    }
+    const done=new Set(uris);
+    likedMissing=likedMissing.filter(x=>!done.has(x.uri));
+    forgetTracks(target.id);
+    status(`✔ ${uris.length} nummer(s) toegevoegd aan "${target.name}".`);
+    renderLiked();
+  }catch(e){status(errMsg(e),true)}
+}
+async function likedToNewPlaylist(){
+  const uris=visibleLiked().map(x=>x.uri);
+  if(!uris.length) return;
+  const name='❤️ Liked zonder playlist';
+  try{
+    status('Playlist klaarzetten…');
+    let id=ls.get('likedpl');
+    if(id){try{await api('/playlists/'+id+'?fields=id')}catch{id=null}}
+    if(!id){
+      const body={name,public:false,description:'Door Echte Shuffle gemaakt: Liked Songs die in geen enkele playlist staan.'};
+      let j;
+      try{j=await api('/me/playlists',{method:'POST',body})}
+      catch(e){const u=await getMe(); j=await api(`/users/${u.id}/playlists`,{method:'POST',body})}
+      id=j.id; ls.set('likedpl',id);
+    }
+    await tryPaths([`/playlists/${id}/items`,`/playlists/${id}/tracks`],{method:'PUT',body:{uris:uris.slice(0,100)}});
+    for(let i=100;i<uris.length;i+=100){
+      await tryPaths([`/playlists/${id}/items`,`/playlists/${id}/tracks`],{method:'POST',body:{uris:uris.slice(i,i+100)}});
+    }
+    status(`✔ ${uris.length} nummers gezet in "${name}".`);
+  }catch(e){status(errMsg(e),true)}
+}
+$('liked').addEventListener('click',async e=>{
+  const pb=e.target.closest('button[data-lplay]');
+  if(pb){playOne(pb.dataset.lplay);return}
+  const ab=e.target.closest('button[data-ladd]');
+  if(ab){ab.disabled=true;await addLiked([ab.dataset.ladd]);return}
+  if(e.target.id==='likedAddAll'){await addLiked(visibleLiked().map(x=>x.uri));return}
+  if(e.target.id==='likedNew'){await likedToNewPlaylist()}
+});
+$('liked').addEventListener('change',e=>{
+  if(e.target.id==='likedHide'){likedHideSimilar=e.target.checked;renderLiked()}
+});
+$('likedbtn').onclick=showLiked;
+
+/* ---------- Back-up van alle playlists ---------- */
+function downloadText(name,text,type){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([text],{type}));
+  a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function backupAll(){
+  $('bkbtn').disabled=true;
+  try{
+    const out={gemaakt:new Date().toISOString(),playlists:[]};
+    for(const p of playlists){
+      status(`Back-up: ${p.name}…`);
+      try{
+        const tr=await loadTracks(p);
+        out.playlists.push({
+          naam:p.name,id:p.id,
+          nummers:tr.map(t=>({positie:t.pos+1,uri:t.orig||t.uri,titel:t.name,artiest:t.artists,album:t.album})),
+          niet_afspeelbaar:(tr.bad||[]).map(t=>({positie:t.pos+1,uri:t.orig||t.uri||null,titel:t.name,artiest:t.artists,album:t.album,reden:t.reason}))
+        });
+      }catch(e){out.playlists.push({naam:p.name,id:p.id,fout:e.message})}
+    }
+    try{
+      status('Back-up: Liked Songs…');
+      const liked=await loadLiked();
+      out.liked_songs=liked.map((t,i)=>({positie:i+1,uri:t.uri,titel:t.name,artiest:(t.artists||[]).map(a=>a.name).join(', '),album:(t.album&&t.album.name)||''}));
+    }catch(e){out.liked_songs_fout=e.message}
+    downloadText('spotify-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(out,null,1),'application/json');
+    const n=out.playlists.reduce((a,p)=>a+(p.nummers?p.nummers.length:0),0);
+    status(`💾 Back-up gedownload: ${out.playlists.length} playlists, ${n} nummers`+(out.liked_songs?` en ${out.liked_songs.length} Liked Songs.`:'.'));
+  }catch(e){status(errMsg(e),true)}
+  $('bkbtn').disabled=false;
+}
+$('bkbtn').onclick=backupAll;
+
+/* ---------- Slimme shuffle ---------- */
+const mainArtist = t => t.artists.split(', ')[0].toLowerCase();
+function spreadShuffle(list){
+  // groepeer per hoofdartiest en verdeel elke artiest gelijkmatig (met willekeur) over de hele lijst
+  const groups={};
+  shuffle(list).forEach(t=>{(groups[mainArtist(t)]=groups[mainArtist(t)]||[]).push(t)});
+  const keyed=[];
+  Object.values(groups).forEach(g=>{
+    const n=g.length;
+    g.forEach((t,k)=>keyed.push({t,key:(k+Math.random())/n}));
+  });
+  keyed.sort((a,b)=>a.key-b.key);
+  const out=keyed.map(x=>x.t);
+  // herstelronde: probeer twee dezelfde artiesten achter elkaar weg te wisselen
+  for(let pass=0;pass<3;pass++){
+    for(let i=1;i<out.length;i++){
+      if(mainArtist(out[i])===mainArtist(out[i-1])){
+        for(let d=1;d<=8;d++){
+          const j=i+d;
+          if(j<out.length && mainArtist(out[j])!==mainArtist(out[i-1]) && (j+1>=out.length||mainArtist(out[i])!==mainArtist(out[j+1]))){
+            [out[i],out[j]]=[out[j],out[i]];break;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/* ---------- Statistieken ---------- */
+function fmtDur(ms){const m=Math.round(ms/60000),h=Math.floor(m/60),d=Math.floor(h/24);return d?`${d} d ${h%24} u`:`${h} u ${m%60} min`}
+function bars(items){const max=Math.max(...items.map(x=>x[1]),1);return items.map(([l,v])=>`<div class="bar"><span class="bl">${esc(l)}</span><span class="bb"><i style="width:${Math.max(2,v/max*100)}%"></i></span><span class="bv">${v}</span></div>`).join('')}
+function buildStats(){
+  const L=current, box=$('stats');
+  if(!L.length){box.innerHTML='Geen nummers.';return}
+  const ar={},dec={},names={};let dur=0;
+  L.forEach(t=>{
+    const k=mainArtist(t); ar[k]=(ar[k]||0)+1; names[k]=t.artists.split(', ')[0];
+    dur+=t.dur;
+    if(t.year){const d=Math.floor(t.year/10)*10; dec[d]=(dec[d]||0)+1}
+  });
+  const top=Object.entries(ar).sort((a,b)=>b[1]-a[1]).slice(0,10).map(([k,v])=>[names[k],v]);
+  const decs=Object.entries(dec).sort((a,b)=>a[0]-b[0]).map(([d,v])=>[d+'s',v]);
+  const once=Object.values(ar).filter(v=>v===1).length;
+  box.innerHTML=`<div class="kpis">
+    <div><b>${L.length}</b><span class="mut">nummers</span></div>
+    <div><b>${Object.keys(ar).length}</b><span class="mut">artiesten</span></div>
+    <div><b>${once}</b><span class="mut">artiesten met 1 nummer</span></div>
+    <div><b>${fmtDur(dur)}</b><span class="mut">totale speelduur</span></div></div>
+    <h3>Top 10 artiesten</h3>${bars(top)}
+    <h3>Nummers per decennium (releasejaar van het album)</h3>${bars(decs)}`;
+}
+$('stbtn').onclick=()=>{const b=$('stats');b.hidden=!b.hidden;if(!b.hidden)buildStats()};
+
+/* ---------- Nu aan het afspelen ---------- */
+let nowPlaying=false;
+let sleepTimer=null, sleepEnd=0;
+async function sleepFire(){
+  if(!sleepEnd || Date.now()<sleepEnd) return;
+  sleepEnd=0; clearTimeout(sleepTimer); $('sleep').value='0';
+  try{await api('/me/player/pause',{method:'PUT'});status('😴 Sleeptimer: afspelen gepauzeerd.')}catch(e){status(e.message,true)}
+}
+$('sleep').onchange=()=>{
+  clearTimeout(sleepTimer); sleepEnd=0;
+  const m=+$('sleep').value;
+  if(!m){status('Sleeptimer uit.');return}
+  sleepEnd=Date.now()+m*60000;
+  sleepTimer=setTimeout(sleepFire,m*60000+200);
+  status(`😴 Sleeptimer: pauzeert over ${m} minuten (houd dit tabblad open).`);
+};
+async function updateNow(){
+  sleepFire();
+  if($('app').hidden||document.hidden||Date.now()<blockedUntil) return;
+  try{
+    const j=await api('/me/player');
+    const t=j&&j.item;
+    if(!t){$('now').style.display='none';return}
+    $('now').style.display='block';
+    $('nowT').textContent=t.name;
+    const im=(t.album&&t.album.images)||[];
+    const src=(im[1]||im[0]||{}).url||'';
+    $('nowImg').src=src;
+    $('nowImg').style.display=src?'block':'none';
+    $('nowA').textContent=(t.artists||[]).map(a=>a.name).join(', ')+(t.album?' · '+t.album.name:'');
+    nowPlaying=j.is_playing;
+    $('pp').textContent=nowPlaying?'⏸':'▶';
+  }catch(e){}
+}
+async function ctrl(path,method){
+  try{await api(path,{method})}catch(e){status(e.message,true)}
+  setTimeout(updateNow,700);
+}
+$('pp').onclick=()=>ctrl(nowPlaying?'/me/player/pause':'/me/player/play','PUT');
+$('next').onclick=()=>ctrl('/me/player/next','POST');
+$('prev').onclick=()=>ctrl('/me/player/previous','POST');
+setInterval(updateNow,15000);
+setTimeout(updateNow,1500);
+
+/* ---------- Exporteren ---------- */
+let lastShown=[];
+function exportCsv(){
+  if(!lastShown.length){status('Niets om te exporteren.',true);return}
+  const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+  const rows=[['Nr','Artiest','Titel','Album','Playlist','Dubbel','Ook in andere playlist','Spotify-link']];
+  lastShown.forEach(t=>rows.push([t.pos+1,t.artists,t.name,t.album,t.plName,(t.dup||t.hasDup)?'ja':'',(t.cross||[]).join(', '),`https://open.spotify.com/track/${t.id}`]));
+  const csv='\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n');
+  const name=($('all').checked?'alle-playlists':playlists[$('pl').value].name).replace(/[^\w\- ]+/g,'');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download=name+'.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+$('exp').onclick=exportCsv;
+
+/* ---------- Start ---------- */
+const DEFAULT_CID='c283e950a0f441d9aab0b0ae4880651b';
+if(!ls.get('cid')) ls.set('cid',DEFAULT_CID);
+$('redir').textContent=REDIRECT;
+$('saveCid').onclick=()=>{const v=$('cid').value.trim();if(v){ls.set('cid',v);login()}};
+$('logout').onclick=()=>{['access','refresh','expires','verifier'].forEach(ls.del);location.href=REDIRECT};
+$('pl').onchange=()=>{ls.set('lastPl',playlists[$('pl').value].id);showPlImg();refresh()};
+$('all').onchange=refresh;
+$('q').oninput=render; $('onlyDup').onchange=render;
+$('go').onclick=playShuffled;
+$('refDev').onclick=loadDevices;
+$('rmDup').onclick=removeDupes;
+$('list').onclick=e=>{const b=e.target.closest('button[data-uri]');if(b)playOne(b.dataset.uri)};
+
+if(STORE.name!=='localStorage'){
+  const w=$('storeWarn'); w.style.display='block';
+  w.textContent = STORE.name==='sessionStorage'
+    ? 'Let op: je browser bewaart voor dit adres geen gegevens (localStorage is geblokkeerd of wordt gewist). De app werkt zolang dit tabblad open blijft; na sluiten moet je opnieuw inloggen. Controleer in je browserinstellingen of "cookies en sitegegevens" voor 127.0.0.1 zijn toegestaan en niet bij afsluiten worden gewist.'
+    : 'Let op: je browser staat geen opslag toe voor dit adres. Inloggen kan daardoor niet werken. Open de app in een gewoon venster (geen privévenster) en sta cookies en sitegegevens voor 127.0.0.1 toe.';
+}
+let retryT=null;
+function handle429(fn){
+  const sec=Math.max(60,Math.ceil((blockedUntil-Date.now())/1000));
+  const mins=Math.ceil(sec/60);
+  const detail=blockInfo.reason?` (Spotify meldt: ${blockInfo.reason})`:'';
+  status(blockInfo.quota
+    ? `De gebruiksruimte (quota) van je Spotify-app is op${detail}. Dat kan uren tot een dag duren en is niet te versnellen. Ik probeer het automatisch opnieuw over ${mins} minuten zolang dit tabblad open blijft. Ververs de pagina liever niet.`
+    : `Spotify heeft de app even gebremst (te veel verzoeken)${detail}. Ik probeer het automatisch opnieuw over ${sec} seconden. Je hoeft niets te doen en kunt de pagina beter niet verversen.`,true);
+  clearTimeout(retryT); retryT=setTimeout(fn,sec*1000+500);
+}
+async function loadAll(){
+  try{
+    await Promise.all([loadPlaylists(),loadDevices()]);
+    await refresh();
+  }catch(e){
+    if(e.status===429){handle429(loadAll);return}
+    status('Laden mislukt: '+errMsg(e)+(e.status===401?' Klik op Uitloggen en log opnieuw in.':''),true);
+  }
+}
+function showSetupError(msg){
+  $('app').hidden=true; $('setup').hidden=false;
+  const e=$('setupErr'); e.style.display='block'; e.textContent='Er ging iets mis: '+msg;
+  $('setupRetry').style.display='flex';
+}
+$('relogin').onclick=()=>{['access','refresh','expires','verifier'].forEach(ls.del);history.replaceState({},'',REDIRECT);login()};
+
+(async()=>{
+  if(!ls.get('cid')){$('setup').hidden=false;return}
+  const params=new URLSearchParams(location.search);
+  try{
+    if(params.get('code')){
+      await tokenRequest({grant_type:'authorization_code',code:params.get('code'),redirect_uri:REDIRECT,code_verifier:ls.get('verifier')});
+      ls.set('scopev','3');
+      history.replaceState({},'',REDIRECT);
+    }else if(params.get('error')){
+      history.replaceState({},'',REDIRECT);
+      showSetupError('Inloggen geannuleerd of mislukt ('+params.get('error')+').'); return;
+    }
+    if(ls.get('refresh') && ls.get('scopev')!=='3'){['access','refresh','expires'].forEach(ls.del)}
+    if(!ls.get('refresh')){await login();return}
+  }catch(e){
+    history.replaceState({},'',REDIRECT);
+    showSetupError('Inloggen mislukt: '+e.message);
+    return;
+  }
+  $('app').hidden=false;
+  loadAll();
+})();
+</script>
+</body>
+</html>
