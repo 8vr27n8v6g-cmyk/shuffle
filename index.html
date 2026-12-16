@@ -130,6 +130,7 @@
     <div id="liked" class="card" hidden></div>
     <div class="card"><ul id="list"></ul></div>
     <div class="mut"><button id="logout">Uitloggen</button></div>
+    <div class="mut" id="diag" style="margin-top:.8rem"></div>
    </div></div>
   </div>
 </main>
@@ -175,7 +176,8 @@ async function login(){
 async function tokenRequest(params){
   const r = await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:ls.get('cid'),...params})});
   const j = await r.json();
-  if(!r.ok) throw new Error(j.error_description||j.error||'Inloggen mislukt');
+  if(!r.ok){ if(params.grant_type==='refresh_token') ls.set('refreshErr',j.error_description||j.error||String(r.status)); throw new Error(j.error_description||j.error||'Inloggen mislukt'); }
+  ls.set(params.grant_type==='authorization_code'?'loginAt':'refreshedAt',new Date().toISOString()); ls.del('refreshErr');
   ls.set('access', j.access_token);
   ls.set('expires', Date.now()+j.expires_in*1000-60000);
   if(j.refresh_token) ls.set('refresh', j.refresh_token);
@@ -866,6 +868,10 @@ if(STORE.name!=='localStorage'){
     ? 'Let op: je browser bewaart voor dit adres geen gegevens (localStorage is geblokkeerd of wordt gewist). De app werkt zolang dit tabblad open blijft; na sluiten moet je opnieuw inloggen. Controleer in je browserinstellingen of "cookies en sitegegevens" voor 127.0.0.1 zijn toegestaan en niet bij afsluiten worden gewist.'
     : 'Let op: je browser staat geen opslag toe voor dit adres. Inloggen kan daardoor niet werken. Open de app in een gewoon venster (geen privévenster) en sta cookies en sitegegevens voor 127.0.0.1 toe.';
 }
+function showDiag(){
+  const d=x=>x?new Date(x).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}):'–';
+  $('diag').textContent='Info: opslag '+STORE.name+(navigator.standalone?' · web-app-modus':' · gewone browser')+' · ingelogd op '+d(ls.get('loginAt'))+' · token vernieuwd '+d(ls.get('refreshedAt'))+(ls.get('refreshErr')?' · fout: '+ls.get('refreshErr'):'');
+}
 let retryT=null;
 function handle429(fn){
   const sec=Math.max(60,Math.ceil((blockedUntil-Date.now())/1000));
@@ -912,6 +918,7 @@ $('relogin').onclick=()=>{['access','refresh','expires','verifier'].forEach(ls.d
     return;
   }
   $('app').hidden=false;
+  showDiag();
   loadAll();
 })();
 </script>
